@@ -21,7 +21,7 @@ commands:
         type: string
         default: ap-south-1a
       via-session-manager:
-        description: Reach the server through AWS Session Manager (main account only; RWB's role has no such permission)
+        description: Reach the server through AWS Session Manager
         type: boolean
         default: false
     steps:
@@ -309,6 +309,7 @@ jobs:
           availability-zone: "ap-south-1b"
           hostname: "etl-staging.rwb.avniproject.org"
           env: "rwb-staging"
+          via-session-manager: true
   RWB_PRODUCTION_deploy:
     docker:
       - image: cimg/node:19.8.1
