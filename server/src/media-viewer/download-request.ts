@@ -27,10 +27,15 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
 const hasFolderStep = (value: string): boolean =>
   value.split(/[\\/]/).some((part) => part === '.' || part === '..');
 
+const MAX_FOLDER_NAME_BYTES = 255;
+
 const isFolderName = (value: unknown): boolean =>
   value === undefined ||
   value === null ||
-  (typeof value === 'string' && !hasFolderStep(value));
+  (typeof value === 'string' &&
+    !hasFolderStep(value) &&
+    !value.includes('\0') &&
+    Buffer.byteLength(value, 'utf8') <= MAX_FOLDER_NAME_BYTES);
 
 function isValidAddress(
   address: unknown,

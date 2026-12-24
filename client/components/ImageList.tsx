@@ -402,6 +402,7 @@ export default function ImageList() {
     const handleSendSelectedImages = async (inputValue: any) => {
         const tooManyMessage = "A download can hold at most 1,000 photos. Narrow the filters and try again.";
         const failedMessage = "The download could not be requested. Sign in again, or try again later.";
+        const noMediaMessage = "No photos match these filters. Change the filters and try again.";
         if (!selectAllPages && selectedImage.length > 1000) {
             alert(tooManyMessage);
             return;
@@ -425,6 +426,8 @@ export default function ImageList() {
             const response = error?.response;
             if (selectAllPages && response?.status === 400 && response?.data === "TooManyMedia") {
                 alert(tooManyMessage);
+            } else if (selectAllPages && response?.status === 400 && response?.data === "NoMedia") {
+                alert(noMediaMessage);
             } else {
                 alert(failedMessage);
             }
