@@ -1,15 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { ConfigService } from '@nestjs/config';
-import { Repository } from 'typeorm';
-import { DownloadJobs } from 'src/entity/media.entity';
-import { Status } from 'src/media-viewer/status.enum';
-import { FileUtility } from 'src/utils/file-utility';
+import { IsNull, Not, Repository } from 'typeorm';
+import { DownloadJobs } from '../entity/media.entity';
+import { Status } from './status.enum';
+import { FileUtility } from '../utils/file-utility';
 import axios from 'axios';
-import { S3Service } from 'src/s3/s3.Service';
+import { S3Service } from '../s3/s3.Service';
 import * as fs from 'fs';
 import * as fsExtra from 'fs-extra';
+import * as path from 'path';
 import { zip } from 'zip-a-folder';
+import { safeExtension } from './media-key';
+import { AddressLevelType, RecordWithKey } from './download-request';
 
 @Injectable()
 export class MediaViewerService {
@@ -20,107 +22,93 @@ export class MediaViewerService {
     private readonly fileUtility: FileUtility,
     @InjectRepository(DownloadJobs)
     private readonly mediaRepository: Repository<DownloadJobs>,
-    private readonly configService: ConfigService,
   ) {}
 
   async createZipOfMediaFiles(): Promise<{ job: number }[]> {
     const data = await this.mediaRepository.find({
-      where: { status: 'Pending' as Status },
+      where: { status: Status.Pending, checked_at: Not(IsNull()) },
     });
 
     const jsonData = JSON.stringify(data);
 
     const parsedData = JSON.parse(jsonData);
 
-    let imageCount = 0;
     await Promise.all(
       Object.keys(parsedData).map(async (id) => {
         const jobId = parsedData[id].id;
-        const downloadRoot = `job${jobId}`;
-        const locationHierarchy = parsedData[id].location_level;
-        const downloadResults = await Promise.all(
-          parsedData[id].image_metadata.map(
-            async (
-              metadata: {
-                url: any;
-                address: any;
-                conceptName: any;
-                subjectTypeName: any;
-                encounterTypeName: any;
-              },
-              i: any,
-            ) => {
-              const folderName = await this.fileUtility.folderStructure(
-                downloadRoot,
-                metadata,
-                locationHierarchy,
-              );
-              return await this.downloadMediaItemToFilesystem(
-                metadata,
-                i,
-                folderName,
-              );
-            },
-          ),
-        );
-        imageCount = downloadResults.filter(
-          (downloadResult) => downloadResult,
-        ).length;
-        this.logger.log(
-          `Completed media downloads for job ${jobId} with ${imageCount} images`,
-        );
-
-        const { zipFileName, localZipfilePath, fileSizeInBytes } =
-          await this.createZip(jobId, downloadRoot);
-
-        const fileSizeLabel = this.fileUtility.getFileSizeText(fileSizeInBytes);
-        const s3FileName = 'media-zipped-files/' + zipFileName;
-
-        this.logger.log(
-          `Uploading the zip file ${s3FileName} to S3 at ${localZipfilePath} `,
-        );
-        const zipFileS3url = await this.s3Service.uploadFileToS3(
-          localZipfilePath,
-          s3FileName,
-        );
-
-        await this.updateDBRecord(
-          parsedData,
-          id,
-          zipFileS3url,
-          fileSizeLabel,
-          imageCount,
-        );
-        await this.cleanup(localZipfilePath, downloadRoot);
+        try {
+          await this.buildJob(parsedData, id);
+        } catch (error) {
+          this.logger.error(`Error building job ${jobId}: ${error}`);
+        }
       }),
     );
 
     return data.map((d) => ({ job: d.id }));
   }
 
+  private async buildJob(parsedData, id: string) {
+    const jobId = parsedData[id].id;
+    const downloadRoot = `job${jobId}`;
+    const locationHierarchy = parsedData[id].location_level;
+    const downloadResults = await Promise.all(
+      parsedData[id].image_metadata.map(
+        async (metadata: RecordWithKey, i: number) => {
+          const folderName = await this.fileUtility.folderStructure(
+            downloadRoot,
+            metadata,
+            locationHierarchy,
+          );
+          return await this.downloadMediaItemToFilesystem(
+            metadata,
+            i,
+            folderName,
+          );
+        },
+      ),
+    );
+    const imageCount = downloadResults.filter(
+      (downloadResult) => downloadResult,
+    ).length;
+    this.logger.log(
+      `Completed media downloads for job ${jobId} with ${imageCount} images`,
+    );
+
+    const { zipFileName, localZipfilePath, fileSizeInBytes } =
+      await this.createZip(jobId, downloadRoot);
+
+    const fileSizeLabel = this.fileUtility.getFileSizeText(fileSizeInBytes);
+    const s3FileName = 'media-zipped-files/' + zipFileName;
+
+    this.logger.log(
+      `Uploading the zip file ${s3FileName} to S3 at ${localZipfilePath} `,
+    );
+    const zipFileS3url = await this.s3Service.uploadFileToS3(
+      localZipfilePath,
+      s3FileName,
+    );
+
+    await this.updateDBRecord(
+      parsedData,
+      id,
+      zipFileS3url,
+      fileSizeLabel,
+      imageCount,
+    );
+    await this.cleanup(localZipfilePath, downloadRoot);
+  }
+
   private async downloadMediaItemToFilesystem(
-    metadata: {
-      url: any;
-      address: any;
-      conceptName: any;
-      subjectTypeName: any;
-      encounterTypeName: any;
-    },
-    index: any,
+    metadata: RecordWithKey,
+    index: number,
     folderName: string,
   ) {
     let downloadSuccessful: boolean;
-    const imageUrl = metadata.url;
+    const s3objectKey = metadata.objectKey;
 
     try {
-      const splitOn =
-        '.com/' + this.configService.get('AVNI_MEDIA_S3_BUCKET_NAME') + '/';
-
-      const parts = imageUrl.split(splitOn);
-      this.logger.debug(`Image url ${imageUrl} , parts ${parts}`);
-      const s3objectKey = parts[1];
-      if (s3objectKey) {
-        this.logger.debug('Creating pre-signed url for: ', s3objectKey);
+      if (typeof s3objectKey === 'string' && s3objectKey !== '') {
+        this.logger.debug(`Creating pre-signed url for: ${s3objectKey}`);
         const presignedURL = await this.s3Service.generatePresignedUrl(
           s3objectKey,
         );
@@ -128,16 +116,16 @@ export class MediaViewerService {
         const response = await axios.get(presignedURL, {
           responseType: 'arraybuffer',
         });
-        const mediaItemExtension = s3objectKey.substring(
-          s3objectKey.lastIndexOf('.') + 1,
-        );
+        const extension = safeExtension(s3objectKey);
         if (response.status === 200) {
-          const fileName = `mediaItem${index}.${mediaItemExtension}`;
+          const fileName = `mediaItem${index}${
+            extension ? `.${extension}` : ''
+          }`;
           this.logger.debug(
             `Writing local file: ${folderName}/${fileName} for ${s3objectKey}`,
           );
           fs.writeFileSync(
-            `${folderName}/${fileName}`,
+            path.join(folderName, fileName),
             response.data,
             'binary',
           );
@@ -145,12 +133,12 @@ export class MediaViewerService {
         downloadSuccessful = true;
       } else {
         downloadSuccessful = false;
-        this.logger.error(
-          `Skipping download of ${imageUrl}, missing required prefix in path`,
-        );
+        this.logger.error(`Skipping media item ${index}, no object key`);
       }
     } catch (error) {
-      this.logger.error(`Error downloading image from ${imageUrl}: ${error}`);
+      this.logger.error(
+        `Error downloading media item ${s3objectKey}: ${error?.message}`,
+      );
       downloadSuccessful = false;
     }
     return downloadSuccessful;
@@ -204,34 +192,38 @@ export class MediaViewerService {
     return folderSName[0];
   }
 
-  async saveDownloadRequestMetadata(mediaData: any): Promise<DownloadJobs> {
-    const { username, data, description, addressLevelTypes } = mediaData;
-
-    if (!username || typeof username !== 'string' || !data) {
+  async saveDownloadRequestMetadata(
+    userUuid: string,
+    records: RecordWithKey[],
+    description: unknown,
+    addressLevelTypes: AddressLevelType[],
+  ): Promise<DownloadJobs> {
+    if (!userUuid || !Array.isArray(records) || records.length === 0) {
       this.logger.error(`Received invalid download request data`);
       throw new Error('Invalid media data');
     }
 
     try {
       const media = new DownloadJobs();
-      media.username = username;
-      media.image_metadata = data;
-      media.image_description = description;
+      media.username = userUuid;
+      media.image_metadata = records;
+      media.image_description = description as string;
       media.location_level = addressLevelTypes;
+      media.checked_at = new Date();
       this.logger.log('Saving the download request metadata');
       const savedMedia = await this.mediaRepository.save(media);
 
       return savedMedia;
     } catch (error) {
-      this.logger.error('Error while saving media data:', error);
+      this.logger.error(`Error while saving media data: ${error}`);
       throw new Error('Failed to save media data');
     }
   }
 
-  async getAvailableDownloadsList(username: string): Promise<DownloadJobs[]> {
-    this.logger.log(`Finding the available download for the user ${username}`);
+  async getAvailableDownloadsList(userUuid: string): Promise<DownloadJobs[]> {
+    this.logger.log(`Finding the available download for the user ${userUuid}`);
     const allData = await this.mediaRepository.find({
-      where: { username: username },
+      where: { username: userUuid, checked_at: Not(IsNull()) },
     });
 
     this.logger.log(`Creating presigned URL for all the zip files.`);

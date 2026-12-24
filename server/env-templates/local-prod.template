@@ -1,3 +1,4 @@
 AVNI_MEDIA_S3_BUCKET_NAME=prod-user-media
 AVNI_MEDIA_S3_ZIP_UPLOAD_BUCKET_NAME=prod-user-media
 AVNI_MEDIA_AWS_REGION=ap-south-1
+AVNI_MEDIA_AVNI_SERVER_URL=https://app.avniproject.org

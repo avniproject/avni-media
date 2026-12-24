@@ -40,4 +40,7 @@ export class DownloadJobs {
 
   @Column('jsonb',{nullable: true})
   location_level:  Record<string, any>;
+
+  @Column({ type: 'timestamp', nullable: true })
+  checked_at: Date;
 }

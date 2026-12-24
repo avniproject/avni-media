@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import * as fs from 'fs';
+import * as path from 'path';
 
 Injectable();
 
@@ -42,29 +43,40 @@ export class FileUtility {
     const conceptType = metadata.conceptName;
     const subjectType = metadata.subjectTypeName;
     const encounterType = metadata.encounterTypeName;
-    const keys = locationHierarchy.map((index: { name: any }) => index.name);
+    const keys = (locationHierarchy || []).map(
+      (index: { name: any }) => index.name,
+    );
     const jsonAddress = JSON.parse(address);
     const pathPartsArray = [downloadRoot];
     let val = '';
     for (const key of keys) {
       val = key.toString();
       if (jsonAddress[val]) {
-        pathPartsArray.push(jsonAddress[val].replace('/', '-'));
+        pathPartsArray.push(this.folderName(jsonAddress[val]));
       }
     }
     if (subjectType) {
-      pathPartsArray.push(subjectType.replace('/', '-'));
+      pathPartsArray.push(this.folderName(subjectType));
     }
     if (encounterType) {
-      pathPartsArray.push(encounterType.replace('/', '-'));
+      pathPartsArray.push(this.folderName(encounterType));
     }
     if (conceptType) {
-      pathPartsArray.push(conceptType.replace('/', '-'));
+      pathPartsArray.push(this.folderName(conceptType));
     }
-    const directoryPath = pathPartsArray.join('/');
+    const directoryPath = path.join(...pathPartsArray);
+    const root = path.resolve(downloadRoot);
+    const resolved = path.resolve(directoryPath);
+    if (resolved !== root && !resolved.startsWith(root + path.sep)) {
+      throw new Error(`Folder for ${downloadRoot} is outside the job folder`);
+    }
     if (!fs.existsSync(directoryPath)) {
       fs.mkdirSync(directoryPath, { recursive: true });
     }
     return directoryPath;
+  }
+
+  private folderName(value: unknown): string {
+    return String(value).replace(/[\\/]/g, '-');
   }
 }

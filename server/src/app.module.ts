@@ -10,6 +10,7 @@ import { DownloadJobs } from './entity/media.entity';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import { FileUtility } from './utils/file-utility';
+import { AvniServerClient } from './auth/avni-server.client';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { FileUtility } from './utils/file-utility';
     S3Service,
     ConfigService,
     FileUtility,
+    AvniServerClient,
   ],
 })
 export class AppModule {}

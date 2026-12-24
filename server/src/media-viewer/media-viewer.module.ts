@@ -6,6 +6,7 @@ import { DownloadJobs } from 'src/entity/media.entity';
 import { S3Service } from 'src/s3/s3.Service';
 import { ConfigModule } from '@nestjs/config';
 import { FileUtility } from 'src/utils/file-utility';
+import { AvniServerClient } from 'src/auth/avni-server.client';
 
 @Module({
   imports: [
@@ -28,7 +29,7 @@ import { FileUtility } from 'src/utils/file-utility';
     }),
     TypeOrmModule.forFeature([DownloadJobs]),
   ],
-  providers: [MediaViewerService, S3Service, FileUtility],
+  providers: [MediaViewerService, S3Service, FileUtility, AvniServerClient],
   controllers: [MediaViewerController],
 })
 export class MediaViewerModule {}
