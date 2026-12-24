@@ -326,6 +326,7 @@ jobs:
           availability-zone: "ap-south-1a"
           hostname: "etl.rwb.avniproject.org"
           env: "rwb-prod"
+          via-session-manager: true
 
 workflows:
   version: 2
