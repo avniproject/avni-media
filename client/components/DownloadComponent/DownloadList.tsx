@@ -1,17 +1,20 @@
 import axios from "axios";
 import { Key, ReactNode, useEffect, useState } from "react";
-import { getUserUuidFromToken } from "@/utils/helpers";
+import { fetchAuthHeaders } from "@/utils/helpers";
 
 export default function Download() {
   const [data, setData] = useState<any>([]);
   useEffect(() => {
-    const username = getUserUuidFromToken();
     const fetchData = async () => {
-      const response = await axios.get(
-        `${process.env.NEXT_PUBLIC_MEDIA_VIEWER}/allData?username=${username}`
-      );
-
-      setData(response.data);
+      try {
+        const response = await axios.get(
+          `${process.env.NEXT_PUBLIC_MEDIA_VIEWER}/allData`,
+          { headers: fetchAuthHeaders() }
+        );
+        setData(response.data);
+      } catch (error) {
+        alert("The download could not be requested. Sign in again, or try again later.");
+      }
     };
     fetchData();
   }, []);

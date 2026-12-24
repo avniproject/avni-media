@@ -400,20 +400,37 @@ export default function ImageList() {
     const [showLoader, setShowLoader] = useState(false);
 
     const handleSendSelectedImages = async (inputValue: any) => {
-        alert(`We are processing your download request. Once the download is ready, it will be available under Available Downloads. At most 1000 media items will be included in the download bundle.`);
-        if (selectAllPages) {
-            const options = {headers: fetchAuthHeaders()};
-            await axios.post(
-                `${process.env.NEXT_PUBLIC_ETL}/requestDownloadAll`,
-                {mediaSearchRequest: dataBody, username: userName, description: inputValue, addressLevelTypes: locationFilter},
-                options
-            );
-        } else {
-            await axios.post(
-                `${process.env.NEXT_PUBLIC_MEDIA_VIEWER}/requestDownload`,
-                {username: userName, data: selectedImage, description: inputValue, addressLevelTypes: locationFilter}
-            );
+        const tooManyMessage = "A download can hold at most 1,000 photos. Narrow the filters and try again.";
+        const failedMessage = "The download could not be requested. Sign in again, or try again later.";
+        if (!selectAllPages && selectedImage.length > 1000) {
+            alert(tooManyMessage);
+            return;
         }
+        const options = {headers: fetchAuthHeaders()};
+        try {
+            if (selectAllPages) {
+                await axios.post(
+                    `${process.env.NEXT_PUBLIC_ETL}/requestDownloadAll`,
+                    {mediaSearchRequest: dataBody, username: userName, description: inputValue, addressLevelTypes: locationFilter},
+                    options
+                );
+            } else {
+                await axios.post(
+                    `${process.env.NEXT_PUBLIC_MEDIA_VIEWER}/requestDownload`,
+                    {data: selectedImage, description: inputValue, addressLevelTypes: locationFilter},
+                    options
+                );
+            }
+        } catch (error: any) {
+            const response = error?.response;
+            if (selectAllPages && response?.status === 400 && response?.data === "TooManyMedia") {
+                alert(tooManyMessage);
+            } else {
+                alert(failedMessage);
+            }
+            return;
+        }
+        alert(`We are processing your download request. Once the download is ready, it will be available under Available Downloads.`);
     };
 
     const handleOpenModal = () => {
