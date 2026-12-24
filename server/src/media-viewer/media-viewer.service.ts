@@ -10,6 +10,15 @@ import * as fs from 'fs';
 import * as fsExtra from 'fs-extra';
 import * as path from 'path';
 import { zip } from 'zip-a-folder';
+
+export type DownloadListItem = Pick<
+  DownloadJobs,
+  | 'image_description'
+  | 'image_count'
+  | 'status'
+  | 'file_size'
+  | 'created_date_time'
+> & { zip_url: string | null };
 import { safeExtension } from './media-key';
 import { AddressLevelType, RecordWithKey } from './download-request';
 
@@ -220,31 +229,38 @@ export class MediaViewerService {
     }
   }
 
-  async getAvailableDownloadsList(userUuid: string): Promise<DownloadJobs[]> {
+  async getAvailableDownloadsList(
+    userUuid: string,
+  ): Promise<DownloadListItem[]> {
     this.logger.log(`Finding the available download for the user ${userUuid}`);
-    const allData = await this.mediaRepository.find({
+    const jobs = await this.mediaRepository.find({
+      select: {
+        id: true,
+        image_description: true,
+        image_count: true,
+        status: true,
+        zip_url: true,
+        file_size: true,
+        created_date_time: true,
+      },
       where: { username: userUuid, checked_at: Not(IsNull()) },
+      order: { created_date_time: 'DESC' },
     });
 
     this.logger.log(`Creating presigned URL for all the zip files.`);
-    const presignedUrls = await Promise.all(
-      allData.map(async (item) => {
-        if (item.zip_url) {
-          const parts = item.zip_url.split('.com/');
-          const objectKey = parts[1];
-          return this.s3Service.generatePresignedUrl(objectKey);
-        }
-        return null;
-      }),
+    return Promise.all(
+      jobs.map(async (job) => ({
+        image_description: job.image_description,
+        image_count: job.image_count,
+        status: job.status,
+        file_size: job.file_size,
+        created_date_time: job.created_date_time,
+        zip_url: job.zip_url
+          ? await this.s3Service.generatePresignedUrl(
+              job.zip_url.split('.com/')[1],
+            )
+          : null,
+      })),
     );
-
-    this.logger.log(`Preparing the return data for listing.`);
-    const parsedData = allData.map((item, index) => {
-      if (item.zip_url) {
-        return { ...item, zip_url: presignedUrls[index] };
-      }
-      return item;
-    });
-    return parsedData;
   }
 }

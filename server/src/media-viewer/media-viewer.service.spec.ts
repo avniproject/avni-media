@@ -38,9 +38,57 @@ describe('MediaViewerService', () => {
 
   it('lists only checked downloads of the user', async () => {
     await service.getAvailableDownloadsList('user-a');
-    expect(repository.find).toHaveBeenCalledWith({
-      where: { username: 'user-a', checked_at: Not(IsNull()) },
+    expect(repository.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { username: 'user-a', checked_at: Not(IsNull()) },
+      }),
+    );
+  });
+
+  it('lists only the fields the downloads page shows', async () => {
+    const generatePresignedUrl = jest.fn().mockResolvedValue('signed');
+    service = new MediaViewerService(
+      { generatePresignedUrl } as any,
+      { folderStructure: jest.fn() } as any,
+      repository as any,
+    );
+    repository.find.mockResolvedValue([
+      {
+        id: 1,
+        image_description: 'd',
+        image_count: 2,
+        status: 'Complete',
+        zip_url: 'https://s3.ap-south-1.amazonaws.com/bkt/zips/a.zip',
+        file_size: '1 MB',
+        created_date_time: 't',
+      },
+      { id: 2, image_description: 'e', image_count: 1, status: 'Pending' },
+    ]);
+    const list = await service.getAvailableDownloadsList('user-a');
+    const query = repository.find.mock.calls[0][0];
+    expect(query.select.image_metadata).toBeUndefined();
+    expect(query.select.location_level).toBeUndefined();
+    expect(query.select.username).toBeUndefined();
+    expect(generatePresignedUrl).toHaveBeenCalledWith('bkt/zips/a.zip');
+    expect(list[0]).toEqual({
+      image_description: 'd',
+      image_count: 2,
+      status: 'Complete',
+      file_size: '1 MB',
+      created_date_time: 't',
+      zip_url: 'signed',
     });
+    expect(Object.keys(list[1]).sort()).toEqual(
+      [
+        'created_date_time',
+        'file_size',
+        'image_count',
+        'image_description',
+        'status',
+        'zip_url',
+      ].sort(),
+    );
+    expect(list[1].zip_url).toBeNull();
   });
 
   it('builds only checked pending jobs', async () => {
