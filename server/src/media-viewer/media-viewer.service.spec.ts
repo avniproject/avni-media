@@ -1,6 +1,7 @@
 import { IsNull, Not } from 'typeorm';
 import { MediaViewerService } from './media-viewer.service';
 import { Logger } from '@nestjs/common';
+import axios from 'axios';
 
 describe('MediaViewerService', () => {
   let repository: { find: jest.Mock; save: jest.Mock; update: jest.Mock };
@@ -96,6 +97,38 @@ describe('MediaViewerService', () => {
     expect(repository.find).toHaveBeenCalledWith({
       where: { status: 'Pending', checked_at: Not(IsNull()) },
     });
+  });
+
+  it('builds the zip from the checked key, not the address sent', async () => {
+    jest.spyOn(Logger.prototype, 'debug').mockImplementation(() => undefined);
+    const generatePresignedUrl = jest.fn().mockResolvedValue('signed');
+    const get = jest.spyOn(axios, 'get').mockRejectedValue(new Error('stop'));
+    service = new MediaViewerService(
+      { generatePresignedUrl } as any,
+      { folderStructure: jest.fn().mockResolvedValue('folder') } as any,
+      repository as any,
+    );
+    // Stop after the downloads, before anything is written to disk.
+    jest
+      .spyOn(service as any, 'createZip')
+      .mockRejectedValue(new Error('stop'));
+    repository.find.mockResolvedValue([
+      {
+        id: 1,
+        image_metadata: [
+          {
+            url: 'https://s3.ap-south-1.amazonaws.com/bkt/org/sent.jpg',
+            objectKey: 'org/checked.jpg',
+          },
+        ],
+        location_level: [],
+      },
+    ]);
+
+    await service.createZipOfMediaFiles();
+
+    expect(generatePresignedUrl.mock.calls).toEqual([['org/checked.jpg']]);
+    expect(get.mock.calls.map(([address]) => address)).toEqual(['signed']);
   });
 
   it('keeps going when one job fails', async () => {
